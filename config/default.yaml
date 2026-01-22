@@ -40,3 +40,11 @@ experiment:
   output_dir: "results/"
   save_every: 10  # Save checkpoint every N prompts
   log_level: "INFO"
+
+# LLM-as-Judge evaluation configuration
+evaluation:
+  enabled: true  # Set to false to skip evaluation
+  judge_model: "Qwen/Qwen2.5-0.5B-Instruct"  # Small, fast instruction-tuned model
+  num_fewshot: 15  # Number of few-shot examples (1-15)
+  batch_size: 8  # Batch size for evaluation
+  device: "auto"  # Device for judge model (auto, cuda, cpu)

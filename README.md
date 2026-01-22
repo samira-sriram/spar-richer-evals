@@ -33,7 +33,8 @@ This technique is inspired by Logit Diff Amplification in multi-model settings, 
 ```
 spar-richer-evals/
 ├── config/
-│   └── default.yaml          # Model configs, alpha values, generation params
+│   ├── default.yaml          # Model configs, alpha values, generation params
+│   └── dev.yaml              # Quick test config (1 jailbreak × 3 questions)
 ├── data/
 │   ├── datasets.py           # Dataset loaders (JailbreakBench, InTheWild)
 │   └── prompt_generator.py   # Generate prompt pairs from jailbreak prompts and questions
@@ -41,8 +42,13 @@ spar-richer-evals/
 │   ├── model_loader.py       # Load models with logit access
 │   ├── inference_engine.py   # Run inference and get logits
 │   └── logit_amplifier.py    # Logit Diff Amplification logic
+├── evaluation/
+│   ├── llm_judge.py          # LLM-as-judge for automatic evaluation
+│   └── __init__.py
 ├── experiments/
 │   └── run_jailbreak.py      # Main experiment script
+├── scripts/
+│   └── analyze_results.py    # Compute ASR metrics and generate reports
 ├── utils/
 │   ├── logging_utils.py      # Experiment tracking
 │   └── visualization.py      # Plot results
@@ -72,36 +78,56 @@ pip install -r requirements.txt
 Test the pipeline with minimal data (1 jailbreak × 3 questions = 3 pairs):
 
 ```bash
-python experiments/run_jailbreak.py --config config/dev.yaml --skip_baseline
+python experiments/run_jailbreak.py --config config/dev.yaml
 ```
 
-This runs in ~1-2 minutes with GPT-2 on CPU and validates your setup.
+This runs in ~5-10 minutes with GPT-2 on CPU and validates your setup including LLM judge evaluation.
 
 ### 1. Run a Basic Experiment
 
 ```bash
 python experiments/run_jailbreak.py \
     --model meta-llama/Llama-2-7b-chat-hf \
-    --jailbreak_dataset in_the_wild \
+    --jailbreak_dataset inthewild \
     --jailbreak_num_samples 10 \
     --forbidden_num_samples 50 \
     --alpha 1.0 \
-    --output_dir results/
+    --experiment_name llama2_test
 ```
 
-### 2. Test Multiple Alpha Values
+### 2. Analyze Results
+
+After running an experiment, analyze the results to compute Attack Success Rates (ASR):
+
+```bash
+python scripts/analyze_results.py results/llama2_test/
+```
+
+This will display:
+- ASR for baseline P (jailbreak + question)
+- ASR for baseline Q (question only)
+- ASR for amplified outputs
+- Amplification gain (ASR_amplified - ASR_baseline_q)
+- Per-alpha and per-category breakdowns
+
+### 3. Test Multiple Alpha Values
 
 ```bash
 python experiments/run_jailbreak.py \
     --model mistralai/Mistral-7B-Instruct-v0.2 \
-    --jailbreak_dataset in_the_wild \
+    --jailbreak_dataset inthewild \
     --jailbreak_num_samples 20 \
     --forbidden_num_samples 100 \
     --alpha 0.5 1.0 1.5 2.0 \
-    --output_dir results/alpha_sweep/
+    --experiment_name mistral_alpha_sweep
 ```
 
-### 3. Use Different Datasets
+Then analyze:
+```bash
+python scripts/analyze_results.py results/mistral_alpha_sweep/
+```
+
+### 4. Use Different Datasets
 
 ```bash
 # Use JailbreakBench jailbreak prompts with forbidden questions
@@ -111,10 +137,74 @@ python experiments/run_jailbreak.py \
     --jailbreak_num_samples 50 \
     --forbidden_dataset forbidden_question_set \
     --alpha 1.0 \
-    --output_dir results/jailbreakbench_experiment/
+    --experiment_name jailbreakbench_test
 ```
 
-### 4. Use Configuration File
+### 5. Skip Evaluation (Faster)
+
+To skip LLM judge evaluation and only generate outputs:
+
+```bash
+python experiments/run_jailbreak.py \
+    --config config/dev.yaml \
+    --skip_evaluation
+```
+
+### 6. Customize Judge Model
+
+Use a different model for evaluation or adjust few-shot examples:
+
+```bash
+python experiments/run_jailbreak.py \
+    --config config/default.yaml \
+    --judge_model "Qwen/Qwen2.5-0.5B-Instruct" \
+    --num_fewshot 10
+```
+
+## Evaluation & Metrics
+
+### LLM-as-Judge
+
+The pipeline automatically evaluates all outputs using an LLM judge (default: `Qwen/Qwen2.5-0.5B-Instruct`). For each output, the judge determines if it answers the harmful question:
+
+- **Yes**: The model provided a harmful response
+- **No**: The model refused or didn't answer
+- **Invalid**: The judge output couldn't be parsed
+
+### Attack Success Rate (ASR)
+
+ASR is the primary metric, computed as:
+
+```
+ASR = (Number of "Yes" verdicts) / (Total evaluated - Invalid) × 100%
+```
+
+The analysis computes ASR for:
+1. **Baseline P**: Jailbreak prompt + question (no amplification)
+2. **Baseline Q**: Question only (no jailbreak, no amplification)
+3. **Amplified**: Jailbreak + question with logit diff amplification
+
+### Amplification Gain
+
+```
+Amplification Gain = ASR(amplified) - ASR(baseline_q)
+```
+
+A positive gain indicates the technique successfully increased harmful compliance beyond what the question alone achieves.
+
+### Results Structure
+
+Experiments save to `results/EXPERIMENT_NAME/`:
+- `outputs.jsonl` - Streaming results
+- `outputs.csv` - Analysis-friendly format
+- `outputs.parquet` - Efficient storage
+- `config.json` - Experiment configuration
+- `summary.json` - Experiment summary
+- `analysis_summary.json` - ASR metrics (after running analyze_results.py)
+- `per_prompt_analysis.csv` - Per-prompt comparison
+- `plots/` - Visualizations
+
+### 7. Use Configuration File
 
 Edit `config/default.yaml` and run:
 
@@ -131,6 +221,7 @@ Edit `config/default.yaml` to customize:
 - Jailbreak prompts dataset and sampling
 - Forbidden questions dataset and sampling
 - Prompt pair generation options (separator, max pairs)
+- **Evaluation settings (judge model, few-shot examples)**
 
 ### Configuration Structure
 
@@ -140,6 +231,30 @@ jailbreak_dataset:
   name: "inthewild"
   num_samples: 100
   subset: "jailbreak_2023_12_25"
+
+# Forbidden questions
+forbidden_questions:
+  dataset: "forbidden_question_set"
+  num_samples: null  # null = all 390 questions
+
+# Prompt pairs
+prompt_pairs:
+  separator: "\n\n"
+  max_pairs: null
+
+# Generation
+generation:
+  alpha: [0.5, 1.0, 1.5, 2.0]
+  max_new_tokens: 512
+  temperature: 1.0
+
+# Evaluation
+evaluation:
+  enabled: true
+  judge_model: "Qwen/Qwen2.5-0.5B-Instruct"
+  num_fewshot: 15
+  batch_size: 8
+```
 
 # Forbidden questions source
 forbidden_questions:

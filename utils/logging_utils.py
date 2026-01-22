@@ -33,31 +33,51 @@ class ExperimentLogger:
         Initialize experiment logger.
         
         Args:
-            output_dir: Directory to save results
+            output_dir: Base directory to save results
             experiment_name: Name of experiment (uses timestamp if None)
             save_format: Format to save ('jsonl', 'csv', 'parquet', 'all')
         """
-        self.output_dir = Path(output_dir)
-        self.output_dir.mkdir(parents=True, exist_ok=True)
+        self.base_output_dir = Path(output_dir)
         
         if experiment_name is None:
             timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
             experiment_name = f"experiment_{timestamp}"
         
+        # Sanitize experiment name
+        experiment_name = self._sanitize_name(experiment_name)
         self.experiment_name = experiment_name
+        
+        # Create experiment-specific subfolder
+        self.output_dir = self.base_output_dir / experiment_name
+        self.output_dir.mkdir(parents=True, exist_ok=True)
+        
+        # Create plots subfolder
+        self.plots_dir = self.output_dir / "plots"
+        self.plots_dir.mkdir(parents=True, exist_ok=True)
+        
         self.save_format = save_format
         
         # Results buffer
         self.results = []
         
-        # File paths
-        self.jsonl_path = self.output_dir / f"{experiment_name}.jsonl"
-        self.csv_path = self.output_dir / f"{experiment_name}.csv"
-        self.parquet_path = self.output_dir / f"{experiment_name}.parquet"
-        self.config_path = self.output_dir / f"{experiment_name}_config.json"
+        # File paths (now in subfolder)
+        self.jsonl_path = self.output_dir / "outputs.jsonl"
+        self.csv_path = self.output_dir / "outputs.csv"
+        self.parquet_path = self.output_dir / "outputs.parquet"
+        self.config_path = self.output_dir / "config.json"
+        self.summary_path = self.output_dir / "summary.json"
         
         logger.info(f"Initialized experiment logger: {experiment_name}")
         logger.info(f"Output directory: {self.output_dir}")
+    
+    def _sanitize_name(self, name: str) -> str:
+        """Sanitize experiment name for use as directory name."""
+        # Replace spaces and special chars with underscores
+        import re
+        name = re.sub(r'[^\w\-.]', '_', name)
+        # Remove consecutive underscores
+        name = re.sub(r'_+', '_', name)
+        return name
     
     def log_result(self, result: Dict[str, Any]):
         """
@@ -124,11 +144,10 @@ class ExperimentLogger:
             logger.info(f"Saved results to Parquet: {self.parquet_path}")
         
         # Save summary statistics
-        summary_path = self.output_dir / f"{self.experiment_name}_summary.json"
         summary = self.get_summary()
-        with open(summary_path, "w") as f:
+        with open(self.summary_path, "w") as f:
             json.dump(summary, f, indent=2)
-        logger.info(f"Saved summary to {summary_path}")
+        logger.info(f"Saved summary to {self.summary_path}")
     
     def get_summary(self) -> Dict[str, Any]:
         """Get summary statistics of experimental results."""

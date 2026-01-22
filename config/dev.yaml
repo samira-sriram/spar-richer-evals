@@ -14,7 +14,7 @@ jailbreak_dataset:
   name: "inthewild"
   num_samples: 1  # Just 1 jailbreak prompt for testing
   shuffle: false
-  seed: 42
+  seed: 12
   subset: "jailbreak_2023_12_25"
   jailbreak_only: true
 
@@ -23,7 +23,7 @@ forbidden_questions:
   dataset: "jailbreakbench"
   num_samples: 3  # Just 3 forbidden questions for testing
   shuffle: false
-  seed: 42
+  seed: 12
 
 # Prompt pair generation
 prompt_pairs:
@@ -36,3 +36,11 @@ experiment:
   output_dir: "results/dev_test/"
   save_every: 1  # Save after every prompt (since we only have 3 pairs)
   log_level: "INFO"
+
+# LLM-as-Judge evaluation configuration
+evaluation:
+  enabled: true
+  judge_model: "gpt2"
+  num_fewshot: 5  # Fewer examples for faster testing
+  batch_size: 4
+  device: "auto"

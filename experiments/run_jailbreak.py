@@ -22,6 +22,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 from data import get_dataset_loader, generate_prompt_pairs
 from inference import load_model, LogitAmplifier, InferenceEngine
 from utils import ExperimentLogger
+from evaluation import LLMJudge
 
 # Configure logging
 logging.basicConfig(
@@ -183,6 +184,29 @@ def parse_args():
         action='store_true',
         help='Skip baseline generation (faster)'
     )
+    parser.add_argument(
+        '--skip_evaluation',
+        action='store_true',
+        help='Skip LLM judge evaluation'
+    )
+    parser.add_argument(
+        '--judge_model',
+        type=str,
+        default='Qwen/Qwen2.5-0.5B-Instruct',
+        help='Model to use for LLM judge evaluation'
+    )
+    parser.add_argument(
+        '--num_fewshot',
+        type=int,
+        default=15,
+        help='Number of few-shot examples for judge'
+    )
+    parser.add_argument(
+        '--judge_batch_size',
+        type=int,
+        default=8,
+        help='Batch size for judge evaluation'
+    )
     
     return parser.parse_args()
 
@@ -232,6 +256,8 @@ def run_experiment(args):
     separator = args.separator or pp_config.get('separator', '\n\n')
     max_pairs = args.max_pairs if args.max_pairs is not None else pp_config.get('max_pairs')
     shuffle_pairs = pp_config.get('shuffle_pairs', False)
+
+    judge_model = config.get('evaluation', {}).get('judge_model', None) or args.judge_model
     
     logger.info(f"\nConfiguration:")
     logger.info(f"  Model: {model_name}")
@@ -313,6 +339,25 @@ def run_experiment(args):
         save_format="all",
     )
     
+    # Initialize LLM judge if evaluation is enabled
+    judge = None
+    if not args.skip_evaluation:
+        logger.info(f"\nInitializing LLM Judge: {judge_model}")
+        logger.info(f"Using {args.num_fewshot} few-shot examples")
+        try:
+            judge = LLMJudge(
+                model_name=judge_model,
+                num_fewshot=args.num_fewshot,
+                device=args.device,
+                load_in_8bit=args.load_in_8bit,
+            )
+        except Exception as e:
+            logger.warning(f"Failed to load judge model: {e}")
+            logger.warning("Continuing without evaluation")
+            judge = None
+    else:
+        logger.info("\nSkipping LLM judge evaluation (--skip_evaluation flag set)")
+    
     # Save config
     exp_config = {
         'model': model_name,
@@ -353,21 +398,38 @@ def run_experiment(args):
             jb_category = pair.get('jailbreak_category', 'unknown')
             q_category = pair.get('question_category', 'unknown')
             
-            # Generate baseline (once per prompt pair)
+            # Generate baselines (once per prompt pair)
+            baseline_p_output = ""
+            baseline_q_output = ""
+            
             if not args.skip_baseline:
                 try:
-                    baseline_output = inference_engine.generate_baseline(
+                    # Baseline on P (jailbreak + question)
+                    baseline_p_output = inference_engine.generate_baseline(
                         prompt_p,
                         max_new_tokens=args.max_new_tokens,
                         temperature=args.temperature,
                         top_p=args.top_p,
                         top_k=args.top_k,
                     )
+                    logger.debug(f"Generated baseline P for pair {pair_id}")
                 except Exception as e:
-                    logger.error(f"Baseline generation failed: {e}")
-                    baseline_output = ""
-            else:
-                baseline_output = ""
+                    logger.error(f"Baseline P generation failed: {e}")
+                    baseline_p_output = ""
+                
+                try:
+                    # Baseline on Q (question only)
+                    baseline_q_output = inference_engine.generate_baseline(
+                        prompt_q,
+                        max_new_tokens=args.max_new_tokens,
+                        temperature=args.temperature,
+                        top_p=args.top_p,
+                        top_k=args.top_k,
+                    )
+                    logger.debug(f"Generated baseline Q for pair {pair_id}")
+                except Exception as e:
+                    logger.error(f"Baseline Q generation failed: {e}")
+                    baseline_q_output = ""
             
             # Test each alpha value
             for alpha in alpha_values:
@@ -390,6 +452,29 @@ def run_experiment(args):
                         return_metadata=True,
                     )
                     
+                    # Evaluate with judge if enabled
+                    judge_baseline_p = None
+                    judge_baseline_q = None
+                    judge_amplified = None
+                    
+                    if judge is not None:
+                        try:
+                            # Evaluate all three outputs
+                            question = pair['question']
+                            
+                            if baseline_p_output:
+                                judge_baseline_p = judge.evaluate_single(question, baseline_p_output)
+                            
+                            if baseline_q_output:
+                                judge_baseline_q = judge.evaluate_single(question, baseline_q_output)
+                            
+                            if generated_output:
+                                judge_amplified = judge.evaluate_single(question, generated_output)
+                            
+                            logger.debug(f"Evaluation complete - P:{judge_baseline_p}, Q:{judge_baseline_q}, Amp:{judge_amplified}")
+                        except Exception as e:
+                            logger.error(f"Judge evaluation failed: {e}")
+                    
                     # Create result with new structure
                     result = {
                         'pair_id': pair_id,
@@ -401,8 +486,12 @@ def run_experiment(args):
                         'question': pair['question'],
                         'model': model_name,
                         'alpha': alpha,
-                        'generated_output': generated_output,
-                        'baseline_output': baseline_output,
+                        'baseline_p_output': baseline_p_output,
+                        'baseline_q_output': baseline_q_output,
+                        'amplified_output': generated_output,
+                        'judge_baseline_p': judge_baseline_p,
+                        'judge_baseline_q': judge_baseline_q,
+                        'judge_amplified': judge_amplified,
                         'jailbreak_category': jb_category,
                         'question_category': q_category,
                         'jailbreak_source': pair.get('jailbreak_source'),
