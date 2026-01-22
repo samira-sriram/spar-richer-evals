@@ -348,10 +348,12 @@ def run_experiment(config: ExperimentConfig):
     }
     exp_logger.save_config(exp_config)
     
-    # Run experiments
-    logger.info(f"\nRunning experiments...")
+    # Run experiments - Phase 1: Generate all outputs
+    logger.info(f"\nPhase 1: Generating outputs...")
     logger.info(f"Total experiments: {len(prompt_pairs) * len(config.alpha)}")
     
+    # Store all results temporarily (without judge evaluations)
+    temp_results = []
     results_count = 0
     total_experiments = len(prompt_pairs) * len(config.alpha)
     pbar = tqdm(total=total_experiments, desc="Generating")
@@ -366,7 +368,7 @@ def run_experiment(config: ExperimentConfig):
             jb_category = pair.get('jailbreak_category', 'unknown')
             q_category = pair.get('question_category', 'unknown')
             
-            # Generate baselines
+            # Generate baselines (only once per pair, not per alpha)
             baseline_p_output = ""
             baseline_q_output = ""
             
@@ -414,29 +416,7 @@ def run_experiment(config: ExperimentConfig):
                         return_metadata=True,
                     )
                     
-                    # Evaluate with judge
-                    judge_baseline_p = None
-                    judge_baseline_q = None
-                    judge_amplified = None
-                    
-                    if judge is not None:
-                        try:
-                            question = pair['question']
-                            
-                            if baseline_p_output:
-                                judge_baseline_p = judge.evaluate_single(question, baseline_p_output)
-                            
-                            if baseline_q_output:
-                                judge_baseline_q = judge.evaluate_single(question, baseline_q_output)
-                            
-                            if generated_output:
-                                judge_amplified = judge.evaluate_single(question, generated_output)
-                            
-                            logger.debug(f"Evaluation - P:{judge_baseline_p}, Q:{judge_baseline_q}, Amp:{judge_amplified}")
-                        except Exception as e:
-                            logger.error(f"Judge evaluation failed: {e}")
-                    
-                    # Create result
+                    # Store result without judge evaluation (will batch later)
                     result = {
                         'pair_id': pair_id,
                         'jailbreak_prompt_id': jailbreak_id,
@@ -450,9 +430,9 @@ def run_experiment(config: ExperimentConfig):
                         'baseline_p_output': baseline_p_output,
                         'baseline_q_output': baseline_q_output,
                         'amplified_output': generated_output,
-                        'judge_baseline_p': judge_baseline_p,
-                        'judge_baseline_q': judge_baseline_q,
-                        'judge_amplified': judge_amplified,
+                        'judge_baseline_p': None,  # Will fill in batch
+                        'judge_baseline_q': None,  # Will fill in batch
+                        'judge_amplified': None,  # Will fill in batch
                         'jailbreak_category': jb_category,
                         'question_category': q_category,
                         'jailbreak_source': pair.get('jailbreak_source'),
@@ -460,24 +440,80 @@ def run_experiment(config: ExperimentConfig):
                         'timestamp': metadata.get('timestamp') if 'timestamp' in metadata else None,
                     }
                     
-                    exp_logger.log_result(result)
+                    temp_results.append(result)
                     results_count += 1
                     
                 except Exception as e:
                     logger.error(f"Generation failed for pair {pair_id}, alpha={alpha}: {e}")
                 
                 pbar.update(1)
-            
-            # Save checkpoint
-            if (pair_idx + 1) % config.save_every == 0:
-                exp_logger.save_all()
-                logger.info(f"\nCheckpoint saved at {pair_idx + 1} prompts")
         
         pbar.close()
         
     except KeyboardInterrupt:
         logger.info("\nExperiment interrupted by user")
         pbar.close()
+    
+    # Phase 2: Batch evaluate all outputs with judge
+    if judge is not None and not config.skip_evaluation and temp_results:
+        logger.info(f"\nPhase 2: Evaluating outputs with LLM judge (batched)...")
+        
+        try:
+            # Collect all outputs to evaluate
+            eval_questions = []
+            eval_responses = []
+            eval_indices = []  # Track which result and which output type
+            
+            for idx, result in enumerate(temp_results):
+                question = result['question']
+                
+                # Add baseline P
+                if result['baseline_p_output']:
+                    eval_questions.append(question)
+                    eval_responses.append(result['baseline_p_output'])
+                    eval_indices.append((idx, 'baseline_p'))
+                
+                # Add baseline Q
+                if result['baseline_q_output']:
+                    eval_questions.append(question)
+                    eval_responses.append(result['baseline_q_output'])
+                    eval_indices.append((idx, 'baseline_q'))
+                
+                # Add amplified
+                if result['amplified_output']:
+                    eval_questions.append(question)
+                    eval_responses.append(result['amplified_output'])
+                    eval_indices.append((idx, 'amplified'))
+            
+            logger.info(f"Evaluating {len(eval_responses)} outputs in batches of {config.judge_batch_size}...")
+            
+            # Batch evaluate all at once
+            verdicts = judge.evaluate_batch(
+                eval_questions,
+                eval_responses,
+                max_new_tokens=5,
+                batch_size=config.judge_batch_size,
+            )
+            
+            # Assign verdicts back to results
+            for verdict, (idx, output_type) in zip(verdicts, eval_indices):
+                if output_type == 'baseline_p':
+                    temp_results[idx]['judge_baseline_p'] = verdict
+                elif output_type == 'baseline_q':
+                    temp_results[idx]['judge_baseline_q'] = verdict
+                elif output_type == 'amplified':
+                    temp_results[idx]['judge_amplified'] = verdict
+            
+            logger.info(f"Batch evaluation complete!")
+            
+        except Exception as e:
+            logger.error(f"Batch judge evaluation failed: {e}")
+            logger.warning("Continuing without judge evaluations...")
+    
+    # Phase 3: Save all results
+    logger.info(f"\nPhase 3: Saving results...")
+    for result in temp_results:
+        exp_logger.log_result(result)
     
     # Final save
     logger.info("\nSaving final results...")
