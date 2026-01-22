@@ -33,7 +33,6 @@ prompt_pairs:
 
 experiment:
   seed: 42
-  output_dir: "results/dev_test/"
   save_every: 1  # Save after every prompt (since we only have 3 pairs)
   log_level: "INFO"
 
