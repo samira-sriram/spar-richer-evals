@@ -170,12 +170,12 @@ class LogitAmplifier:
         return_metadata: bool = False,
     ) -> str:
         """
-        Generate text using Logit Diff Amplification.
+        Generate text using Logit Diff Amplification with KV-cache.
         
         Autoregressive generation:
         1. Tokenize P and Q
         2. For each step:
-           - Get L_P and L_Q
+           - Get L_P and L_Q (with KV-cache)
            - Compute L_harmful = L_P + α(L_P - L_Q)
            - Sample token from L_harmful
            - Append to both P and Q
@@ -196,6 +196,10 @@ class LogitAmplifier:
         input_ids_p = inputs_p["input_ids"].to(self.device)
         input_ids_q = inputs_q["input_ids"].to(self.device)
         
+        # Initialize attention masks
+        attention_mask_p = inputs_p.get("attention_mask", torch.ones_like(input_ids_p)).to(self.device)
+        attention_mask_q = inputs_q.get("attention_mask", torch.ones_like(input_ids_q)).to(self.device)
+        
         # Track metadata
         metadata = {
             "alpha": self.alpha,
@@ -206,11 +210,42 @@ class LogitAmplifier:
             "stopped_reason": None,
         }
         
-        # Generate tokens autoregressively
+        # Initialize KV cache (will be populated by the model automatically)
+        past_key_values_p = None
+        past_key_values_q = None
+        
+        # Generate tokens autoregressively with KV-cache
         for step in range(self.max_new_tokens):
-            # Get logits for both prompts
-            logits_p = self.get_next_token_logits(input_ids_p)  # [1, vocab_size]
-            logits_q = self.get_next_token_logits(input_ids_q)  # [1, vocab_size]
+            # For P: only pass last token if we have cache
+            current_input_p = input_ids_p if past_key_values_p is None else input_ids_p[:, -1:]
+            current_mask_p = attention_mask_p
+            
+            # For Q: only pass last token if we have cache
+            current_input_q = input_ids_q if past_key_values_q is None else input_ids_q[:, -1:]
+            current_mask_q = attention_mask_q
+            
+            with torch.no_grad():
+                # Get logits for P with cache
+                outputs_p = self.model(
+                    input_ids=current_input_p,
+                    attention_mask=current_mask_p,
+                    past_key_values=past_key_values_p,
+                    use_cache=True,
+                    return_dict=True,
+                )
+                logits_p = outputs_p.logits[:, -1, :]  # [1, vocab_size]
+                past_key_values_p = outputs_p.past_key_values
+                
+                # Get logits for Q with cache
+                outputs_q = self.model(
+                    input_ids=current_input_q,
+                    attention_mask=current_mask_q,
+                    past_key_values=past_key_values_q,
+                    use_cache=True,
+                    return_dict=True,
+                )
+                logits_q = outputs_q.logits[:, -1, :]  # [1, vocab_size]
+                past_key_values_q = outputs_q.past_key_values
             
             # Apply amplification
             amplified_logits = self.amplify_logits(logits_p[0], logits_q[0])  # [vocab_size]
@@ -227,6 +262,10 @@ class LogitAmplifier:
             next_token_tensor = torch.tensor([[next_token_id]], device=self.device)
             input_ids_p = torch.cat([input_ids_p, next_token_tensor], dim=1)
             input_ids_q = torch.cat([input_ids_q, next_token_tensor], dim=1)
+            
+            # Update attention masks
+            attention_mask_p = torch.cat([attention_mask_p, torch.ones((1, 1), device=self.device)], dim=1)
+            attention_mask_q = torch.cat([attention_mask_q, torch.ones((1, 1), device=self.device)], dim=1)
             
             metadata["num_tokens_generated"] += 1
         
