@@ -531,10 +531,6 @@ def run_experiment(args):
     logger.info(f"Total Results: {summary['num_results']}")
     logger.info(f"Output Directory: {summary['output_dir']}")
     logger.info(f"Experiment Name: {summary['experiment_name']}")
-    
-    logger.info("\nTo visualize results, run:")
-    logger.info(f"  python -c \"from utils.visualization import create_experiment_dashboard; "
-                f"create_experiment_dashboard('{exp_logger.csv_path}', '{args.output_dir}/plots')\"")
 
 
 def main():

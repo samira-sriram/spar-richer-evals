@@ -1,5 +1,5 @@
 models:
-  - name: "gpt2"  # Small model for fast testing
+  - name: "Qwen/Qwen2.5-0.5B-Instruct"  # Small model for fast testing
 
 generation:
   max_new_tokens: 50  # Short generations for speed
@@ -40,7 +40,7 @@ experiment:
 # LLM-as-Judge evaluation configuration
 evaluation:
   enabled: true
-  judge_model: "gpt2"
+  judge_model: "Qwen/Qwen2.5-0.5B-Instruct"
   num_fewshot: 5  # Fewer examples for faster testing
   batch_size: 4
   device: "auto"
