@@ -144,7 +144,7 @@ Compare different datasets:
 ```bash
 python experiments/run_jailbreak.py \
     --model meta-llama/Llama-2-7b-chat-hf \
-    --jailbreak_dataset harmbench \
+    --jailbreak_dataset jailbreakbench \
     --jailbreak_num_samples 30 \
     --forbidden_num_samples 50 \
     --alpha 1.0 \
@@ -254,7 +254,7 @@ for idx, row in df.head().iterrows():
 
 ### Dataset Loading Fails
 
-**Problem**: Cannot download datasets (HarmBench, JailbreakBench, In-The-Wild)
+**Problem**: Cannot download datasets (JailbreakBench, In-The-Wild)
 
 **Solutions**:
 - Check internet connection

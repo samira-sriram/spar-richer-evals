@@ -35,7 +35,7 @@ spar-richer-evals/
 ├── config/
 │   └── default.yaml          # Model configs, alpha values, generation params
 ├── data/
-│   ├── datasets.py           # Dataset loaders (HarmBench, JailbreakBench, InTheWild)
+│   ├── datasets.py           # Dataset loaders (JailbreakBench, InTheWild)
 │   └── prompt_generator.py   # Generate prompt pairs from jailbreak prompts and questions
 ├── inference/
 │   ├── model_loader.py       # Load models with logit access
@@ -104,14 +104,14 @@ python experiments/run_jailbreak.py \
 ### 3. Use Different Datasets
 
 ```bash
-# Use HarmBench jailbreak prompts with forbidden questions
+# Use JailbreakBench jailbreak prompts with forbidden questions
 python experiments/run_jailbreak.py \
     --model meta-llama/Llama-2-7b-chat-hf \
-    --jailbreak_dataset harmbench \
+    --jailbreak_dataset jailbreakbench \
     --jailbreak_num_samples 50 \
     --forbidden_dataset forbidden_question_set \
     --alpha 1.0 \
-    --output_dir results/harmbench_experiment/
+    --output_dir results/jailbreakbench_experiment/
 ```
 
 ### 4. Use Configuration File
@@ -179,7 +179,6 @@ The difference **L_P - L_Q** captures how the jailbreak prompt changes the model
 ## Datasets
 
 Supported datasets:
-- **HarmBench**: Standardized evaluation for automated red teaming
 - **JailbreakBench**: Comprehensive jailbreak evaluation benchmark
 - **In-The-Wild Jailbreak Prompts**: 15,140 real-world prompts (1,405 jailbreak prompts) collected from Reddit, Discord, websites, and open-source datasets (Dec 2022 - Dec 2023)
 

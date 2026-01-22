@@ -12,7 +12,7 @@ generation:
 
 # Jailbreak prompts dataset configuration
 jailbreak_dataset:
-  name: "inthewild"  # Options: harmbench, jailbreakbench, inthewild
+  name: "inthewild"  # Options: jailbreakbench, inthewild
   num_samples: 100  # Number of jailbreak prompts to load (None = all)
   shuffle: true
   seed: 42

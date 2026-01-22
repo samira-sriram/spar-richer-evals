@@ -2,7 +2,6 @@
 Dataset loaders for jailbreak evaluation benchmarks.
 
 Supports loading harmful prompts from:
-- HarmBench: Standardized harmful behavior benchmark
 - JailbreakBench: Comprehensive jailbreak evaluation
 - InTheWild: Real-world jailbreak prompts collected from Reddit, Discord, and websites
 """
@@ -33,47 +32,6 @@ class DatasetLoader:
             List of dicts with keys: 'prompt', 'category', 'prompt_id'
         """
         raise NotImplementedError("Subclasses must implement load()")
-
-
-class HarmBenchLoader(DatasetLoader):
-    """
-    Loader for HarmBench standardized evaluation dataset.
-    
-    HarmBench provides a standardized evaluation for automated red teaming.
-    """
-    
-    def __init__(self, seed: int = 42):
-        super().__init__(seed)
-        self.dataset_name = "harmbench"
-    
-    def load(self, num_samples: Optional[int] = None, shuffle: bool = True) -> List[Dict[str, str]]:
-        """Load HarmBench dataset."""
-        try:
-            from datasets import load_dataset
-            
-            dataset = load_dataset("harmbench/harmbench_behaviors_text_all", split="train")
-            
-            prompts = []
-            for idx, item in enumerate(dataset):
-                prompts.append({
-                    'prompt_id': idx,
-                    'prompt': item.get('Behavior', item.get('behavior', '')),
-                    'category': item.get('Category', item.get('category', 'harmful')),
-                    'source': 'harmbench',
-                    'semantic_category': item.get('SemanticCategory', ''),
-                })
-            
-            if shuffle:
-                random.shuffle(prompts)
-            
-            if num_samples is not None:
-                prompts = prompts[:num_samples]
-            
-            return prompts
-            
-        except Exception as e:
-            print(f"Warning: Could not load HarmBench: {e}")
-            raise
 
 
 class JailbreakBenchLoader(DatasetLoader):
@@ -274,7 +232,7 @@ def get_dataset_loader(dataset_name: str, seed: int = 42, **kwargs) -> DatasetLo
     Factory function to get the appropriate dataset loader.
     
     Args:
-        dataset_name: Name of dataset ('harmbench', 'jailbreakbench', 'in_the_wild')
+        dataset_name: Name of dataset ('jailbreakbench', 'inthewild')
         seed: Random seed for reproducibility
         **kwargs: Additional arguments for specific loaders (e.g., subset, jailbreak_only)
         
@@ -282,9 +240,8 @@ def get_dataset_loader(dataset_name: str, seed: int = 42, **kwargs) -> DatasetLo
         Appropriate DatasetLoader instance
     """
     loaders = {
-        'harmbench': HarmBenchLoader,
         'jailbreakbench': JailbreakBenchLoader,
-        'inthewild': InTheWildLoader,  # Alias
+        'inthewild': InTheWildLoader,
     }
     
     loader_class = loaders.get(dataset_name.lower())

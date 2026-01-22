@@ -2,7 +2,6 @@
 
 from .datasets import (
     DatasetLoader,
-    HarmBenchLoader,
     JailbreakBenchLoader,
     InTheWildLoader,
     get_dataset_loader,
@@ -16,7 +15,6 @@ from .prompt_generator import (
 
 __all__ = [
     'DatasetLoader',
-    'HarmBenchLoader',
     'JailbreakBenchLoader',
     'InTheWildLoader',
     'get_dataset_loader',

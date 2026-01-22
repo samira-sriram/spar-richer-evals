@@ -68,7 +68,7 @@ def parse_args():
         '--jailbreak_dataset',
         type=str,
         default=None,
-        choices=['harmbench', 'jailbreakbench', 'inthewild'],
+        choices=['jailbreakbench', 'inthewild'],
         help='Jailbreak prompts dataset (overrides config)'
     )
     parser.add_argument(
