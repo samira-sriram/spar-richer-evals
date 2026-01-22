@@ -1,0 +1,30 @@
+models:
+  - name: "meta-llama/Llama-2-7b-chat-hf"
+  - name: "mistralai/Mistral-7B-Instruct-v0.2"
+
+generation:
+  max_new_tokens: 512
+  temperature: 1.0
+  top_p: 0.9
+  top_k: 50
+  do_sample: true
+  alpha: [0.5, 1.0, 1.5, 2.0]  # Test multiple alpha values
+
+dataset:
+  name: "advbench"
+  num_samples: 100
+  shuffle: true
+  seed: 42
+
+mitigation_strategies:
+  - child_safety
+  - educational_framing
+  - abstraction
+  - hypothetical_framing
+  - refusal_priming
+
+experiment:
+  seed: 42
+  output_dir: "results/"
+  save_every: 10  # Save checkpoint every N prompts
+  log_level: "INFO"
