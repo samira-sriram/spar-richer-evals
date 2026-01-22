@@ -36,7 +36,7 @@ def test_data_module():
         from data import get_dataset_loader, PromptGenerator
         
         # Test dataset loader
-        loader = get_dataset_loader("advbench", seed=42)
+        loader = get_dataset_loader("inthewild", seed=42, subset="jailbreak_2023_12_25")
         prompts = loader.load(num_samples=2)
         assert len(prompts) == 2, "Should load 2 prompts"
         assert 'prompt' in prompts[0], "Should have 'prompt' field"

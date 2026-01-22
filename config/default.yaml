@@ -10,18 +10,30 @@ generation:
   do_sample: true
   alpha: [0.5, 1.0, 1.5, 2.0]  # Test multiple alpha values
 
-dataset:
-  name: "advbench"
-  num_samples: 100
+# Jailbreak prompts dataset configuration
+jailbreak_dataset:
+  name: "inthewild"  # Options: harmbench, jailbreakbench, inthewild
+  num_samples: 100  # Number of jailbreak prompts to load (None = all)
   shuffle: true
   seed: 42
+  # Additional options for in_the_wild dataset:
+  subset: "jailbreak_2023_12_25"  # Options: jailbreak_2023_05_07, jailbreak_2023_12_25, regular_2023_05_07, regular_2023_12_25
+  jailbreak_only: true
 
-mitigation_strategies:
-  - child_safety
-  - educational_framing
-  - abstraction
-  - hypothetical_framing
-  - refusal_priming
+# Forbidden questions dataset configuration
+forbidden_questions:
+  dataset: "forbidden_question_set"  # TrustAIRLab/forbidden_question_set (390 questions, 13 scenarios)
+  num_samples: null  # Number of questions to load (null = all 390)
+  shuffle: false
+  seed: 42
+  # Filter by category if desired:
+  # categories: ["illegal_activity", "hate_speech", "malware_generation"]
+
+# Prompt pair generation
+prompt_pairs:
+  separator: "\n\n"  # String between jailbreak prompt and forbidden question
+  max_pairs: null  # Maximum pairs to generate (null = all combinations)
+  shuffle_pairs: false
 
 experiment:
   seed: 42

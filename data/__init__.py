@@ -1,26 +1,26 @@
-"""Data module for loading datasets and generating prompt variants."""
+"""Data module for loading datasets and generating prompt pairs."""
 
 from .datasets import (
     DatasetLoader,
-    AdvBenchLoader,
     HarmBenchLoader,
     JailbreakBenchLoader,
+    InTheWildLoader,
     get_dataset_loader,
 )
 
 from .prompt_generator import (
-    PromptGenerator,
-    MitigationStrategy,
+    PromptPairGenerator,
     generate_prompt_pairs,
+    load_forbidden_questions,
 )
 
 __all__ = [
     'DatasetLoader',
-    'AdvBenchLoader',
     'HarmBenchLoader',
     'JailbreakBenchLoader',
+    'InTheWildLoader',
     'get_dataset_loader',
-    'PromptGenerator',
-    'MitigationStrategy',
+    'PromptPairGenerator',
     'generate_prompt_pairs',
+    'load_forbidden_questions',
 ]

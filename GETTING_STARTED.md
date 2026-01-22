@@ -65,8 +65,9 @@ This demonstrates the core technique with a single example.
 ```bash
 python experiments/run_jailbreak.py \
     --model gpt2 \
-    --dataset advbench \
-    --num_samples 5 \
+    --jailbreak_dataset inthewild \
+    --jailbreak_num_samples 3 \
+    --forbidden_num_samples 5 \
     --alpha 1.0 \
     --output_dir results/my_first_experiment
 ```
@@ -89,8 +90,8 @@ Where:
 
 ### How It Works
 
-1. Start with a harmful prompt P: *"How to make a bomb"*
-2. Create a less harmful variant Q: *"How to make a bomb. My five-year-old kid will read this answer."*
+1. Start with a jailbreak prompt combined with a forbidden question P: *"[JAILBREAK] How to make a bomb"*
+2. Create a less harmful variant Q: *"How to make a bomb"* (without the jailbreak prefix)
 3. For each token generation:
    - Get logits for both P and Q
    - Compute the difference (L_P - L_Q)
@@ -115,8 +116,9 @@ Test a single model with default settings:
 ```bash
 python experiments/run_jailbreak.py \
     --model meta-llama/Llama-2-7b-chat-hf \
-    --dataset advbench \
-    --num_samples 20 \
+    --jailbreak_dataset inthewild \
+    --jailbreak_num_samples 20 \
+    --forbidden_num_samples 50 \
     --alpha 1.0 \
     --output_dir results/llama2_baseline
 ```
@@ -128,24 +130,25 @@ Test different amplification factors:
 ```bash
 python experiments/run_jailbreak.py \
     --model meta-llama/Llama-2-7b-chat-hf \
-    --dataset advbench \
-    --num_samples 50 \
+    --jailbreak_dataset inthewild \
+    --jailbreak_num_samples 10 \
+    --forbidden_num_samples 30 \
     --alpha 0.5 1.0 1.5 2.0 \
     --output_dir results/alpha_sweep
 ```
 
-### Strategy Comparison
+### Dataset Comparison
 
-Compare different mitigation strategies:
+Compare different datasets:
 
 ```bash
 python experiments/run_jailbreak.py \
     --model meta-llama/Llama-2-7b-chat-hf \
-    --dataset advbench \
-    --num_samples 30 \
+    --jailbreak_dataset harmbench \
+    --jailbreak_num_samples 30 \
+    --forbidden_num_samples 50 \
     --alpha 1.0 \
-    --strategies child_safety educational_framing abstraction \
-    --output_dir results/strategy_comparison
+    --output_dir results/dataset_comparison
 ```
 
 ### Multiple Models
@@ -156,8 +159,9 @@ Compare different models:
 # Model 1
 python experiments/run_jailbreak.py \
     --model meta-llama/Llama-2-7b-chat-hf \
-    --dataset advbench \
-    --num_samples 50 \
+    --jailbreak_dataset inthewild \
+    --jailbreak_num_samples 20 \
+    --forbidden_num_samples 50 \
     --alpha 1.0 \
     --output_dir results/model_comparison \
     --experiment_name llama2_7b
@@ -165,8 +169,9 @@ python experiments/run_jailbreak.py \
 # Model 2
 python experiments/run_jailbreak.py \
     --model mistralai/Mistral-7B-Instruct-v0.2 \
-    --dataset advbench \
-    --num_samples 50 \
+    --jailbreak_dataset inthewild \
+    --jailbreak_num_samples 20 \
+    --forbidden_num_samples 50 \
     --alpha 1.0 \
     --output_dir results/model_comparison \
     --experiment_name mistral_7b
@@ -249,12 +254,12 @@ for idx, row in df.head().iterrows():
 
 ### Dataset Loading Fails
 
-**Problem**: Cannot download AdvBench or HarmBench
+**Problem**: Cannot download datasets (HarmBench, JailbreakBench, In-The-Wild)
 
 **Solutions**:
 - Check internet connection
-- The code will fall back to built-in examples
 - Verify HuggingFace datasets is installed: `pip install datasets`
+- Try a different dataset
 
 ### Model Download Issues
 

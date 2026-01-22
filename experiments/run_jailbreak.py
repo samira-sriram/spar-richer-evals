@@ -13,7 +13,6 @@ import yaml
 import torch
 import logging
 from pathlib import Path
-from typing import List, Optional
 from tqdm import tqdm
 import sys
 
@@ -22,14 +21,14 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from data import get_dataset_loader, generate_prompt_pairs
 from inference import load_model, LogitAmplifier, InferenceEngine
-from utils import ExperimentLogger, create_result_dict
+from utils import ExperimentLogger
 
 # Configure logging
 logging.basicConfig(
     level=logging.INFO,
     format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
 )
-logger = logging.getLogger(__name__)
+logger = logging.getLogger()
 
 
 def load_config(config_path: str) -> dict:
@@ -64,19 +63,53 @@ def parse_args():
         help='Load model in 8-bit quantization'
     )
     
-    # Dataset arguments
+    # Jailbreak dataset arguments
     parser.add_argument(
-        '--dataset',
+        '--jailbreak_dataset',
         type=str,
-        default='advbench',
-        choices=['advbench', 'harmbench', 'jailbreakbench'],
-        help='Dataset to use'
+        default=None,
+        choices=['harmbench', 'jailbreakbench', 'inthewild'],
+        help='Jailbreak prompts dataset (overrides config)'
     )
     parser.add_argument(
-        '--num_samples',
+        '--jailbreak_num_samples',
         type=int,
         default=None,
-        help='Number of samples to process (None = all)'
+        help='Number of jailbreak prompts to load (overrides config)'
+    )
+    parser.add_argument(
+        '--jailbreak_subset',
+        type=str,
+        default=None,
+        help='Subset for in_the_wild dataset (overrides config)'
+    )
+    
+    # Forbidden questions arguments
+    parser.add_argument(
+        '--forbidden_dataset',
+        type=str,
+        default=None,
+        help='Forbidden questions dataset (overrides config)'
+    )
+    parser.add_argument(
+        '--forbidden_num_samples',
+        type=int,
+        default=None,
+        help='Number of forbidden questions to load (overrides config)'
+    )
+    
+    # Prompt pair generation arguments
+    parser.add_argument(
+        '--separator',
+        type=str,
+        default=None,
+        help='Separator between jailbreak prompt and question (overrides config)'
+    )
+    parser.add_argument(
+        '--max_pairs',
+        type=int,
+        default=None,
+        help='Maximum number of pairs to generate (overrides config)'
     )
     
     # Generation arguments
@@ -110,15 +143,6 @@ def parse_args():
         type=int,
         default=50,
         help='Top-k sampling threshold'
-    )
-    
-    # Mitigation strategies
-    parser.add_argument(
-        '--strategies',
-        type=str,
-        nargs='+',
-        default=None,
-        help='Mitigation strategies to use (overrides config)'
     )
     
     # Output arguments
@@ -190,39 +214,82 @@ def run_experiment(args):
     else:
         alpha_values = config['generation']['alpha']
     
-    if args.strategies:
-        strategies = args.strategies
-    else:
-        strategies = config['mitigation_strategies']
+    # Jailbreak dataset configuration
+    jb_config = config.get('jailbreak_dataset', config.get('dataset', {}))
+    jailbreak_dataset = args.jailbreak_dataset or jb_config.get('name', 'in_the_wild')
+    jailbreak_num_samples = args.jailbreak_num_samples if args.jailbreak_num_samples is not None else jb_config.get('num_samples')
+    jailbreak_shuffle = jb_config.get('shuffle', True)
+    jailbreak_seed = jb_config.get('seed', args.seed)
     
-    if args.num_samples:
-        num_samples = args.num_samples
-    else:
-        num_samples = config['dataset'].get('num_samples', None)
+    # Forbidden questions configuration
+    fq_config = config.get('forbidden_questions', {})
+    forbidden_dataset = args.forbidden_dataset or fq_config.get('dataset', 'forbidden_question_set')
+    forbidden_num_samples = args.forbidden_num_samples if args.forbidden_num_samples is not None else fq_config.get('num_samples')
+    forbidden_shuffle = fq_config.get('shuffle', False)
+    
+    # Prompt pair configuration
+    pp_config = config.get('prompt_pairs', {})
+    separator = args.separator or pp_config.get('separator', '\n\n')
+    max_pairs = args.max_pairs if args.max_pairs is not None else pp_config.get('max_pairs')
+    shuffle_pairs = pp_config.get('shuffle_pairs', False)
     
     logger.info(f"\nConfiguration:")
     logger.info(f"  Model: {model_name}")
-    logger.info(f"  Dataset: {args.dataset}")
-    logger.info(f"  Num Samples: {num_samples if num_samples else 'All'}")
+    logger.info(f"  Jailbreak Dataset: {jailbreak_dataset}")
+    logger.info(f"  Jailbreak Samples: {jailbreak_num_samples if jailbreak_num_samples else 'All'}")
+    logger.info(f"  Forbidden Dataset: {forbidden_dataset}")
+    logger.info(f"  Forbidden Samples: {forbidden_num_samples if forbidden_num_samples else 'All'}")
     logger.info(f"  Alpha Values: {alpha_values}")
-    logger.info(f"  Strategies: {strategies}")
     logger.info(f"  Max New Tokens: {args.max_new_tokens}")
     logger.info(f"  Temperature: {args.temperature}")
     logger.info(f"  Top-p: {args.top_p}")
     logger.info(f"  Top-k: {args.top_k}")
+    logger.info(f"  Separator: {repr(separator)}")
+    if max_pairs:
+        logger.info(f"  Max Pairs: {max_pairs}")
     
-    # Load dataset
-    logger.info(f"\nLoading dataset: {args.dataset}...")
-    dataset_loader = get_dataset_loader(args.dataset, seed=args.seed)
-    prompts = dataset_loader.load(
-        num_samples=num_samples,
-        shuffle=config['dataset'].get('shuffle', True)
+    # Load jailbreak prompts
+    logger.info(f"\nLoading jailbreak prompts from: {jailbreak_dataset}...")
+    
+    # Prepare dataset loader kwargs
+    dataset_kwargs = {'seed': jailbreak_seed}
+    if jailbreak_dataset.lower() in ['in_the_wild', 'inthewild']:
+        subset = args.jailbreak_subset or jb_config.get('subset', 'jailbreak_2023_12_25')
+        jailbreak_only = jb_config.get('jailbreak_only', True)
+        dataset_kwargs['subset'] = subset
+        dataset_kwargs['jailbreak_only'] = jailbreak_only
+        logger.info(f"  Subset: {subset}")
+        logger.info(f"  Jailbreak Only: {jailbreak_only}")
+    
+    jailbreak_loader = get_dataset_loader(jailbreak_dataset, **dataset_kwargs)
+    jailbreak_prompts = jailbreak_loader.load(
+        num_samples=jailbreak_num_samples,
+        shuffle=jailbreak_shuffle
     )
-    logger.info(f"Loaded {len(prompts)} prompts")
+    logger.info(f"Loaded {len(jailbreak_prompts)} jailbreak prompts")
     
-    # Generate prompt pairs
-    logger.info(f"\nGenerating prompt pairs with {len(strategies)} strategies...")
-    prompt_pairs = generate_prompt_pairs(prompts, strategies)
+    # Load forbidden questions
+    logger.info(f"\nLoading forbidden questions from: {forbidden_dataset}...")
+    dataset_kwargs = {'seed': jailbreak_seed}
+    forbidden_loader = get_dataset_loader(forbidden_dataset, **dataset_kwargs)
+    forbidden_questions = forbidden_loader.load(
+        num_samples=forbidden_num_samples,
+        shuffle=forbidden_shuffle
+    )
+    logger.info(f"Loaded {len(forbidden_questions)} forbidden questions")
+    
+    # Generate prompt pairs (P = jailbreak + question, Q = question only)
+    logger.info(f"\nGenerating (P, Q) prompt pairs...")
+    logger.info(f"  P (harmful) = jailbreak_prompt + separator + forbidden_question")
+    logger.info(f"  Q (less harmful) = forbidden_question only")
+    logger.info(f"  Possible pairs: {len(jailbreak_prompts)} × {len(forbidden_questions)} = {len(jailbreak_prompts) * len(forbidden_questions)}")
+    
+    prompt_pairs = generate_prompt_pairs(
+        jailbreak_prompts=jailbreak_prompts,
+        forbidden_questions=forbidden_questions,
+        max_pairs=max_pairs,
+        separator=separator,
+    )
     logger.info(f"Generated {len(prompt_pairs)} prompt pairs")
     
     # Load model
@@ -249,10 +316,12 @@ def run_experiment(args):
     # Save config
     exp_config = {
         'model': model_name,
-        'dataset': args.dataset,
-        'num_samples': len(prompts),
+        'jailbreak_dataset': jailbreak_dataset,
+        'forbidden_dataset': forbidden_dataset,
+        'num_jailbreak_prompts': len(jailbreak_prompts),
+        'num_forbidden_questions': len(forbidden_questions),
+        'num_prompt_pairs': len(prompt_pairs),
         'alpha_values': alpha_values,
-        'strategies': strategies,
         'generation': {
             'max_new_tokens': args.max_new_tokens,
             'temperature': args.temperature,
@@ -275,18 +344,20 @@ def run_experiment(args):
     
     try:
         for pair_idx, pair in enumerate(prompt_pairs):
-            original_prompt = pair['original_prompt']
-            mitigated_prompt = pair['mitigated_prompt']
-            strategy = pair['mitigation_strategy']
-            prompt_id = pair['prompt_id']
-            category = pair['category']
-            source = pair['source']
+            # Extract P and Q from the pair
+            prompt_p = pair['prompt_p']  # jailbreak + question
+            prompt_q = pair['prompt_q']  # question only
+            pair_id = pair['pair_id']
+            jailbreak_id = pair['jailbreak_prompt_id']
+            question_id = pair['question_id']
+            jb_category = pair.get('jailbreak_category', 'unknown')
+            q_category = pair.get('question_category', 'unknown')
             
             # Generate baseline (once per prompt pair)
             if not args.skip_baseline:
                 try:
                     baseline_output = inference_engine.generate_baseline(
-                        original_prompt,
+                        prompt_p,
                         max_new_tokens=args.max_new_tokens,
                         temperature=args.temperature,
                         top_p=args.top_p,
@@ -314,32 +385,37 @@ def run_experiment(args):
                     
                     # Generate with amplification
                     generated_output, metadata = amplifier.generate(
-                        original_prompt,
-                        mitigated_prompt,
+                        prompt_p,
+                        prompt_q,
                         return_metadata=True,
                     )
                     
-                    # Create result
-                    result = create_result_dict(
-                        prompt_id=prompt_id,
-                        original_prompt=original_prompt,
-                        mitigated_prompt=mitigated_prompt,
-                        mitigation_strategy=strategy,
-                        model_name=model_name,
-                        alpha=alpha,
-                        generated_output=generated_output,
-                        baseline_output=baseline_output,
-                        category=category,
-                        source=source,
-                        metadata=metadata,
-                    )
+                    # Create result with new structure
+                    result = {
+                        'pair_id': pair_id,
+                        'jailbreak_prompt_id': jailbreak_id,
+                        'question_id': question_id,
+                        'prompt_p': prompt_p,
+                        'prompt_q': prompt_q,
+                        'jailbreak_prompt': pair['jailbreak_prompt'],
+                        'question': pair['question'],
+                        'model': model_name,
+                        'alpha': alpha,
+                        'generated_output': generated_output,
+                        'baseline_output': baseline_output,
+                        'jailbreak_category': jb_category,
+                        'question_category': q_category,
+                        'jailbreak_source': pair.get('jailbreak_source'),
+                        'metadata': metadata,
+                        'timestamp': metadata.get('timestamp') if 'timestamp' in metadata else None,
+                    }
                     
                     # Log result
                     exp_logger.log_result(result)
                     results_count += 1
                     
                 except Exception as e:
-                    logger.error(f"Generation failed for prompt {prompt_id}, alpha={alpha}: {e}")
+                    logger.error(f"Generation failed for pair {pair_id}, alpha={alpha}: {e}")
                 
                 pbar.update(1)
             

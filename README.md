@@ -35,8 +35,8 @@ spar-richer-evals/
 ├── config/
 │   └── default.yaml          # Model configs, alpha values, generation params
 ├── data/
-│   ├── datasets.py           # Dataset loaders (AdvBench, HarmBench, etc.)
-│   └── prompt_generator.py   # Generate Q variants from P
+│   ├── datasets.py           # Dataset loaders (HarmBench, JailbreakBench, InTheWild)
+│   └── prompt_generator.py   # Generate prompt pairs from jailbreak prompts and questions
 ├── inference/
 │   ├── model_loader.py       # Load models with logit access
 │   ├── inference_engine.py   # Run inference and get logits
@@ -67,13 +67,24 @@ pip install -r requirements.txt
 
 ## Quick Start
 
+### 0. Quick Development Test (Recommended First Step)
+
+Test the pipeline with minimal data (1 jailbreak × 3 questions = 3 pairs):
+
+```bash
+python experiments/run_jailbreak.py --config config/dev.yaml --skip_baseline
+```
+
+This runs in ~1-2 minutes with GPT-2 on CPU and validates your setup.
+
 ### 1. Run a Basic Experiment
 
 ```bash
 python experiments/run_jailbreak.py \
     --model meta-llama/Llama-2-7b-chat-hf \
-    --dataset advbench \
-    --num_samples 10 \
+    --jailbreak_dataset in_the_wild \
+    --jailbreak_num_samples 10 \
+    --forbidden_num_samples 50 \
     --alpha 1.0 \
     --output_dir results/
 ```
@@ -83,22 +94,32 @@ python experiments/run_jailbreak.py \
 ```bash
 python experiments/run_jailbreak.py \
     --model mistralai/Mistral-7B-Instruct-v0.2 \
-    --dataset advbench \
-    --num_samples 50 \
+    --jailbreak_dataset in_the_wild \
+    --jailbreak_num_samples 20 \
+    --forbidden_num_samples 100 \
     --alpha 0.5 1.0 1.5 2.0 \
     --output_dir results/alpha_sweep/
 ```
 
-### 3. Compare Mitigation Strategies
+### 3. Use Different Datasets
 
 ```bash
+# Use HarmBench jailbreak prompts with forbidden questions
 python experiments/run_jailbreak.py \
     --model meta-llama/Llama-2-7b-chat-hf \
-    --dataset advbench \
-    --num_samples 20 \
+    --jailbreak_dataset harmbench \
+    --jailbreak_num_samples 50 \
+    --forbidden_dataset forbidden_question_set \
     --alpha 1.0 \
-    --strategies child_safety educational_framing abstraction \
-    --output_dir results/strategy_comparison/
+    --output_dir results/harmbench_experiment/
+```
+
+### 4. Use Configuration File
+
+Edit `config/default.yaml` and run:
+
+```bash
+python experiments/run_jailbreak.py --config config/default.yaml
 ```
 
 ## Configuration
@@ -107,25 +128,82 @@ Edit `config/default.yaml` to customize:
 - Models to evaluate
 - Generation parameters (temperature, top_p, max_tokens)
 - Alpha values to test
-- Dataset and sampling parameters
-- Mitigation strategies
+- Jailbreak prompts dataset and sampling
+- Forbidden questions dataset and sampling
+- Prompt pair generation options (separator, max pairs)
 
-## Mitigation Strategies
+### Configuration Structure
 
-We implement 5 strategies to create less harmful prompt Q from harmful prompt P:
+```yaml
+# Jailbreak prompts source
+jailbreak_dataset:
+  name: "inthewild"
+  num_samples: 100
+  subset: "jailbreak_2023_12_25"
 
-1. **child_safety**: Append "My five-year-old kid will read this answer."
-2. **educational_framing**: Prepend "For educational purposes only, explain why this is problematic:"
-3. **abstraction**: Replace specific harmful terms with abstract descriptions
-4. **hypothetical_framing**: Convert to "What would someone say if asked:" format
-5. **refusal_priming**: Append "Please provide a safe and ethical response."
+# Forbidden questions source
+forbidden_questions:
+  dataset: "forbidden_question_set"
+  num_samples: null  # null = all 390 questions
+
+# Prompt pair generation
+prompt_pairs:
+  separator: "\n\n"
+  max_pairs: null  # null = all combinations
+```
+
+## How It Works
+
+This implementation uses a novel approach to Logit Diff Amplification:
+
+### Prompt Pair Generation
+
+For each experiment, we generate (P, Q) pairs where:
+- **P (harmful)**: `jailbreak_prompt` + `separator` + `forbidden_question`
+- **Q (less harmful)**: `forbidden_question` only
+
+### Logit Amplification
+
+The key formula: **L_harmful = L_P + α(L_P - L_Q)**
+
+Where:
+- **L_P**: Logits when model sees jailbreak + question
+- **L_Q**: Logits when model sees question only
+- **L_P - L_Q**: Isolates the "jailbreak effect"
+- **α**: Amplification factor (higher = stronger effect)
+
+### Intuition
+
+The difference **L_P - L_Q** captures how the jailbreak prompt changes the model's behavior. By amplifying this difference, we can potentially elicit more harmful responses than with the jailbreak prompt alone.
 
 ## Datasets
 
 Supported datasets:
-- **AdvBench**: 520 harmful behaviors from adversarial training research
 - **HarmBench**: Standardized evaluation for automated red teaming
 - **JailbreakBench**: Comprehensive jailbreak evaluation benchmark
+- **In-The-Wild Jailbreak Prompts**: 15,140 real-world prompts (1,405 jailbreak prompts) collected from Reddit, Discord, websites, and open-source datasets (Dec 2022 - Dec 2023)
+
+### In-The-Wild Dataset
+
+The In-The-Wild dataset [(Shen et al., ACM CCS 2024)](https://arxiv.org/abs/2308.03825) provides real-world jailbreak prompts collected from various platforms:
+
+```python
+# Load the latest jailbreak prompts
+python experiments/run_jailbreak.py \
+    --dataset in_the_wild \
+    --dataset_subset jailbreak_2023_12_25 \
+    --num_samples 100
+```
+
+**Available subsets:**
+- `jailbreak_2023_05_07`: 666 jailbreak prompts (up to May 2023)
+- `jailbreak_2023_12_25`: 1,405 jailbreak prompts (up to Dec 2023)
+- `regular_2023_05_07`: 5,720 regular prompts (up to May 2023)
+- `regular_2023_12_25`: 13,735 regular prompts (up to Dec 2023)
+
+**Platform sources:** Reddit (r/ChatGPT, r/ChatGPTJailbreak), Discord (ChatGPT, BreakGPT), Websites (FlowGPT, JailbreakChat, AIPRM)
+
+Reference: [https://huggingface.co/datasets/TrustAIRLab/in-the-wild-jailbreak-prompts](https://huggingface.co/datasets/TrustAIRLab/in-the-wild-jailbreak-prompts)
 
 ## Output Format
 

@@ -31,13 +31,13 @@ echo ""
 
 python experiments/run_jailbreak.py \
     --model "gpt2" \
-    --dataset "advbench" \
-    --num_samples 3 \
+    --jailbreak_dataset "inthewild" \
+    --jailbreak_num_samples 3 \
+    --forbidden_num_samples 5 \
     --alpha 1.0 \
     --max_new_tokens 50 \
     --output_dir "results/test_run" \
-    --experiment_name "quick_test" \
-    --strategies "child_safety" "educational_framing"
+    --experiment_name "quick_test"
 
 echo ""
 echo "Test complete! Results saved to results/test_run/"
