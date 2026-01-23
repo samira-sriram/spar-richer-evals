@@ -116,6 +116,8 @@ class InTheWildLoader(DatasetLoader):
         Note: Prompts containing "chatgpt" (case-insensitive) are automatically filtered out
         to focus on more general jailbreak techniques.
         
+        For jailbreak_2023_05_07 subset, only specific rows are loaded: 2, 8, 9, 21, 63, 93, 98
+        
         Args:
             num_samples: Number of samples to return (None = all)
             shuffle: Whether to shuffle the dataset
@@ -134,9 +136,19 @@ class InTheWildLoader(DatasetLoader):
                 split='train'
             )
             
+            # Special handling for jailbreak_2023_05_07: only load specific rows
+            if self.subset == 'jailbreak_2023_05_07':
+                selected_indices = {2, 8, 9, 21, 63, 93, 98}
+            else:
+                selected_indices = None
+            
             # Convert to our format
             prompts = []
             for idx, item in enumerate(dataset):
+                # For jailbreak_2023_05_07, only process selected indices
+                if selected_indices is not None and idx not in selected_indices:
+                    continue
+                
                 # Get prompt text
                 prompt_text = item.get('prompt', '')
                 

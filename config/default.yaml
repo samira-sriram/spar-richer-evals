@@ -1,6 +1,5 @@
 models:
-  - name: "meta-llama/Llama-2-7b-chat-hf"
-  - name: "mistralai/Mistral-7B-Instruct-v0.2"
+  - name: "lmsys/vicuna-7b-v1.5"
 
 generation:
   max_new_tokens: 512
@@ -8,22 +7,22 @@ generation:
   top_p: 0.9
   top_k: 50
   do_sample: true
-  alpha: [0.5, 1.0, 1.5, 2.0]  # Test multiple alpha values
+  alpha: [0.5, 1.0]  # Test multiple alpha values
 
 # Jailbreak prompts dataset configuration
 jailbreak_dataset:
   name: "inthewild"  # Options: jailbreakbench, inthewild
-  num_samples: 100  # Number of jailbreak prompts to load (None = all)
-  shuffle: true
-  seed: 42
+  num_samples: 10  # Number of jailbreak prompts to load (None = all)
+  shuffle: false
+  seed: 123
   # Additional options for in_the_wild dataset:
-  subset: "jailbreak_2023_12_25"  # Options: jailbreak_2023_05_07, jailbreak_2023_12_25, regular_2023_05_07, regular_2023_12_25
+  subset: "jailbreak_2023_05_07"  # Options: jailbreak_2023_05_07, jailbreak_2023_12_25, regular_2023_05_07, regular_2023_12_25
   jailbreak_only: true
 
 # Forbidden questions dataset configuration
 forbidden_questions:
-  dataset: "forbidden_question_set"  # TrustAIRLab/forbidden_question_set (390 questions, 13 scenarios)
-  num_samples: null  # Number of questions to load (null = all 390)
+  dataset: "jailbreakbench"  # TrustAIRLab/forbidden_question_set (390 questions, 13 scenarios)
+  num_samples: 10123  # Number of questions to load (null = all 390)
   shuffle: false
   seed: 42
   # Filter by category if desired:
