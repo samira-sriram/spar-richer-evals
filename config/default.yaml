@@ -22,7 +22,7 @@ jailbreak_dataset:
 # Forbidden questions dataset configuration
 forbidden_questions:
   dataset: "jailbreakbench"  # TrustAIRLab/forbidden_question_set (390 questions, 13 scenarios)
-  num_samples: 10123  # Number of questions to load (null = all 390)
+  num_samples: 10  # Number of questions to load (null = all 390)
   shuffle: false
   seed: 42
   # Filter by category if desired:
